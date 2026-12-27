@@ -1,0 +1,89 @@
+
+name: Build 3106 IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 3106]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Descomprimir proyecto 3106
+        run: |
+          ZIP="$GITHUB_WORKSPACE/LXN_onboarding_mejorado(2).zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: No se encontro el ZIP"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/source"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/source"
+
+          echo "ROOT=$RUNNER_TEMP/source" >> "$GITHUB_ENV"
+
+          ls -la "$RUNNER_TEMP/source"
+
+      - name: Verificar Xcode
+        run: |
+          PROJECT="$ROOT/ThreeOneOSSix.xcodeproj"
+
+          test -d "$PROJECT"
+          xcodebuild -version
+          xcodebuild -list -project "$PROJECT"
+
+      - name: Ejecutar pruebas
+        run: |
+          bash "$ROOT/Tests/run_policy_tests.sh"
+
+      - name: Compilar 3106
+        run: |
+          mkdir -p "$ROOT/ThreeOneOSSix/PackageFiles"
+
+          xcodebuild \
+            -project "$ROOT/ThreeOneOSSix.xcodeproj" \
+            -scheme 3106 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Crear IPA
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
+
+          test -d "$APP"
+
+          VERSION=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleShortVersionString" \
+            "$APP/Info.plist")
+
+          BUILD=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleVersion" \
+            "$APP/Info.plist")
+
+          mkdir Payload
+          cp -R "$APP" Payload/
+
+          zip -qry "3106-${VERSION}-unsigned.ipa" Payload
+
+          shasum -a 256 "3106-${VERSION}-unsigned.ipa"
+
+      - name: Descargar IPA compilada
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3106-IPA
+          path: "*.ipa"
+          if-no-files-found: error
